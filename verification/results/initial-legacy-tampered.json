@@ -1,0 +1,33 @@
+{
+  "label": "legacy-tampered",
+  "legacy": true,
+  "tampered": true,
+  "approved_sha256": "a1c9bc7988ae35f8f0aa90572cf0ee941a706e22d355059a06144438ac838223",
+  "actual_sha256": "83fcbd83f45410d3b8807afa579d9ff912975490e14087a4d9bf2d784cf125af",
+  "returncode": 0,
+  "installed": true,
+  "installed_marker": "different fixture",
+  "argv": [
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\runtime-tasks\\package-origin\\env\\Scripts\\python.exe",
+    "-B",
+    "-m",
+    "pip",
+    "--isolated",
+    "--disable-pip-version-check",
+    "install",
+    "--no-index",
+    "--no-deps",
+    "--ignore-installed",
+    "--no-compile",
+    "--no-cache-dir",
+    "--package-source-policy",
+    "D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438\\contract-runtime\\legacy-tampered-g89q1d90\\policy.json",
+    "--target",
+    "D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438\\contract-runtime\\legacy-tampered-g89q1d90\\installed",
+    "-r",
+    "D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438\\contract-runtime\\legacy-tampered-g89q1d90\\requirements.txt",
+    "--use-deprecated=legacy-resolver"
+  ],
+  "cwd": "D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438\\contract-runtime\\legacy-tampered-g89q1d90",
+  "frozen_pip_import": "D:\\hc\\userFeedback\\cache\\r38-20261129\\src\\pip\\__init__.py"
+}

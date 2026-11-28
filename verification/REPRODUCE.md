@@ -1,0 +1,3 @@
+Use the frozen product parent and a Python environment with its test dependencies. Set PYTHONPATH to the checkout src directory and run `python -m unittest -v contract_checks` from the verification folder. The helper creates only inert local wheels and installs into isolated folders beside the evidence; it does not contact any package index. The fourth test reproduces the legacy resolver accepting bytes which differ from the source policy hash.
+
+The original command records contain the local interpreter and source paths used for this run. The three finder tests blocked by pytest-socket also failed on the exact initial source; they were excluded from model fault scoring.

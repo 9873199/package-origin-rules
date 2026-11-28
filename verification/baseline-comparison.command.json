@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\runtime-tasks\\package-origin\\env\\Scripts\\python.exe",
+    "-B",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/unit/test_finder.py",
+    "-k",
+    "finder_only_installs_stable_releases or finder_installs_pre_releases",
+    "-o",
+    "addopts=",
+    "-o",
+    "cache_dir=D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438\\baseline-test-cache",
+    "--basetemp=D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438\\baseline-pytest",
+    "--disable-socket"
+  ],
+  "cwd": "D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438\\baseline-control",
+  "exit_code": 1,
+  "initial_sha": "5b4d45102eb54ceb77740f83c80ef09017565a67"
+}

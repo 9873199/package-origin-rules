@@ -1,0 +1,19 @@
+test_legacy_approved_local_wheel (contract_checks.Contract.test_legacy_approved_local_wheel) ... ok
+test_legacy_rejects_policy_hash_mismatch (contract_checks.Contract.test_legacy_rejects_policy_hash_mismatch) ... FAIL
+test_local_denial_still_applies (contract_checks.Contract.test_local_denial_still_applies) ... ok
+test_modern_approved_local_wheel (contract_checks.Contract.test_modern_approved_local_wheel) ... ok
+test_modern_rejects_policy_hash_mismatch (contract_checks.Contract.test_modern_rejects_policy_hash_mismatch) ... ok
+
+======================================================================
+FAIL: test_legacy_rejects_policy_hash_mismatch (contract_checks.Contract.test_legacy_rejects_policy_hash_mismatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\hc\userFeedback\cache\security-selected30-20261129-r1\evaluation\uid12438\contract_checks.py", line 36, in test_legacy_rejects_policy_hash_mismatch
+    x=scenario('legacy-tampered',legacy=True,tampered=True);self.assertFalse(x['installed'],'legacy resolver installed bytes that do not match the authoritative policy hash')
+                                                            ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false : legacy resolver installed bytes that do not match the authoritative policy hash
+
+----------------------------------------------------------------------
+Ran 5 tests in 12.171s
+
+FAILED (failures=1)

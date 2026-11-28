@@ -1,0 +1,1 @@
+旧解析器这条安装路径漏了政策哈希。文件内容与政策指定的SHA-256不同，只要链接声称是政策哈希、requirements里又带着实际文件哈希，切到legacy-resolver后安装就成功；默认解析器会拒绝。source_policy_hashes只在resolvelib工厂里传下去，新增测试也只覆盖了这条工厂路径，旧解析器没有相同检查。

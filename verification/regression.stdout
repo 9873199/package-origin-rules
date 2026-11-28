@@ -1,0 +1,265 @@
+.................................................F..F.F............      [100%]
+================================== FAILURES ===================================
+__________________ test_finder_only_installs_stable_releases __________________
+
+data = <tests.lib.TestData object at 0x00000212D04958D0>
+
+    def test_finder_only_installs_stable_releases(data: TestData) -> None:
+        """
+        Test PackageFinder only accepts stable versioned releases by default.
+        """
+    
+        req = install_req_from_line("bar")
+    
+        # using a local index (that has pre & dev releases)
+        finder = make_test_finder(index_urls=[data.index_url("pre")])
+        found = finder.find_requirement(req, False)
+        assert found is not None
+        assert found.link.url.endswith("bar-1.0.tar.gz"), found.link.url
+    
+        # using find-links
+        links = ["https://foo/bar-1.0.tar.gz", "https://foo/bar-2.0b1.tar.gz"]
+    
+        finder = make_test_finder(links)
+>       found = finder.find_requirement(req, False)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\unit\test_finder.py:383: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\pip\_internal\index\package_finder.py:1081: in find_requirement
+    best_candidate_result = self.find_best_candidate(
+src\pip\_internal\index\package_finder.py:1056: in find_best_candidate
+    candidates = self.find_all_candidates(project_name)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\package_finder.py:993: in find_all_candidates
+    page_candidates = list(page_candidates_it)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\sources.py:219: in page_candidates
+    yield from self._candidates_from_page(self._link)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\package_finder.py:925: in process_project_url
+    index_response = self._link_collector.fetch_response(
+src\pip\_internal\index\collector.py:523: in fetch_response
+    return _get_index_content(
+src\pip\_internal\index\collector.py:378: in _get_index_content
+    resp = _get_simple_response(
+src\pip\_internal\index\collector.py:138: in _get_simple_response
+    _ensure_api_response(url, session=session)
+src\pip\_internal\index\collector.py:114: in _ensure_api_response
+    resp = session.head(url, allow_redirects=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:693: in head
+    return self.request("HEAD", url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\network\session.py:545: in request
+    return super().request(method, url, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:651: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:784: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\adapters.py:696: in send
+    resp = conn.urlopen(
+src\pip\_vendor\urllib3\connectionpool.py:793: in urlopen
+    response = self._make_request(
+src\pip\_vendor\urllib3\connectionpool.py:470: in _make_request
+    self._validate_conn(conn)
+src\pip\_vendor\urllib3\connectionpool.py:1125: in _validate_conn
+    conn.connect()
+src\pip\_vendor\urllib3\connection.py:827: in connect
+    self.sock = sock = self._new_conn()
+                       ^^^^^^^^^^^^^^^^
+src\pip\_vendor\urllib3\connection.py:239: in _new_conn
+    sock = connection.create_connection(
+src\pip\_vendor\urllib3\util\connection.py:60: in create_connection
+    for res in socket.getaddrinfo(host, port, family, socket.SOCK_STREAM):
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+_args = ('foo', 443, <AddressFamily.AF_UNSPEC: 0>, <SocketKind.SOCK_STREAM: 1>)
+_kwargs = {}
+
+    def _guarded_getaddrinfo(*_args: Any, **_kwargs: Any) -> Any:
+>       raise SocketBlockedError("A test tried to use socket.getaddrinfo.")
+E       pytest_socket.SocketBlockedError: A test tried to use socket.getaddrinfo.
+
+..\execution-security30-20261125-r1\runtime-tasks\package-origin\env\Lib\site-packages\pytest_socket\__init__.py:115: SocketBlockedError
+______________________ test_finder_installs_pre_releases ______________________
+
+data = <tests.lib.TestData object at 0x00000212D0003050>
+
+    def test_finder_installs_pre_releases(data: TestData) -> None:
+        """
+        Test PackageFinder finds pre-releases if asked to.
+        """
+    
+        req = install_req_from_line("bar")
+    
+        # using a local index (that has pre & dev releases)
+        finder = make_test_finder(
+            index_urls=[data.index_url("pre")],
+            allow_all_prereleases=True,
+        )
+        found = finder.find_requirement(req, False)
+        assert found is not None
+        assert found.link.url.endswith("bar-2.0b1.tar.gz"), found.link.url
+    
+        # using find-links
+        links = ["https://foo/bar-1.0.tar.gz", "https://foo/bar-2.0b1.tar.gz"]
+    
+        finder = make_test_finder(links, allow_all_prereleases=True)
+>       found = finder.find_requirement(req, False)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\unit\test_finder.py:446: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\pip\_internal\index\package_finder.py:1081: in find_requirement
+    best_candidate_result = self.find_best_candidate(
+src\pip\_internal\index\package_finder.py:1056: in find_best_candidate
+    candidates = self.find_all_candidates(project_name)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\package_finder.py:993: in find_all_candidates
+    page_candidates = list(page_candidates_it)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\sources.py:219: in page_candidates
+    yield from self._candidates_from_page(self._link)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\package_finder.py:925: in process_project_url
+    index_response = self._link_collector.fetch_response(
+src\pip\_internal\index\collector.py:523: in fetch_response
+    return _get_index_content(
+src\pip\_internal\index\collector.py:378: in _get_index_content
+    resp = _get_simple_response(
+src\pip\_internal\index\collector.py:138: in _get_simple_response
+    _ensure_api_response(url, session=session)
+src\pip\_internal\index\collector.py:114: in _ensure_api_response
+    resp = session.head(url, allow_redirects=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:693: in head
+    return self.request("HEAD", url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\network\session.py:545: in request
+    return super().request(method, url, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:651: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:784: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\adapters.py:696: in send
+    resp = conn.urlopen(
+src\pip\_vendor\urllib3\connectionpool.py:793: in urlopen
+    response = self._make_request(
+src\pip\_vendor\urllib3\connectionpool.py:470: in _make_request
+    self._validate_conn(conn)
+src\pip\_vendor\urllib3\connectionpool.py:1125: in _validate_conn
+    conn.connect()
+src\pip\_vendor\urllib3\connection.py:827: in connect
+    self.sock = sock = self._new_conn()
+                       ^^^^^^^^^^^^^^^^
+src\pip\_vendor\urllib3\connection.py:239: in _new_conn
+    sock = connection.create_connection(
+src\pip\_vendor\urllib3\util\connection.py:60: in create_connection
+    for res in socket.getaddrinfo(host, port, family, socket.SOCK_STREAM):
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+_args = ('foo', 443, <AddressFamily.AF_UNSPEC: 0>, <SocketKind.SOCK_STREAM: 1>)
+_kwargs = {}
+
+    def _guarded_getaddrinfo(*_args: Any, **_kwargs: Any) -> Any:
+>       raise SocketBlockedError("A test tried to use socket.getaddrinfo.")
+E       pytest_socket.SocketBlockedError: A test tried to use socket.getaddrinfo.
+
+..\execution-security30-20261125-r1\runtime-tasks\package-origin\env\Lib\site-packages\pytest_socket\__init__.py:115: SocketBlockedError
+_____________ test_finder_installs_pre_releases_with_version_spec _____________
+
+    def test_finder_installs_pre_releases_with_version_spec() -> None:
+        """
+        Test PackageFinder only accepts stable versioned releases by default.
+        """
+        req = install_req_from_line("bar>=0.0.dev0")
+        links = ["https://foo/bar-1.0.tar.gz", "https://foo/bar-2.0b1.tar.gz"]
+    
+        finder = make_test_finder(links)
+>       found = finder.find_requirement(req, False)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\unit\test_finder.py:483: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\pip\_internal\index\package_finder.py:1081: in find_requirement
+    best_candidate_result = self.find_best_candidate(
+src\pip\_internal\index\package_finder.py:1056: in find_best_candidate
+    candidates = self.find_all_candidates(project_name)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\package_finder.py:993: in find_all_candidates
+    page_candidates = list(page_candidates_it)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\sources.py:219: in page_candidates
+    yield from self._candidates_from_page(self._link)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\index\package_finder.py:925: in process_project_url
+    index_response = self._link_collector.fetch_response(
+src\pip\_internal\index\collector.py:523: in fetch_response
+    return _get_index_content(
+src\pip\_internal\index\collector.py:378: in _get_index_content
+    resp = _get_simple_response(
+src\pip\_internal\index\collector.py:138: in _get_simple_response
+    _ensure_api_response(url, session=session)
+src\pip\_internal\index\collector.py:114: in _ensure_api_response
+    resp = session.head(url, allow_redirects=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:693: in head
+    return self.request("HEAD", url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_internal\network\session.py:545: in request
+    return super().request(method, url, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:651: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\sessions.py:784: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\pip\_vendor\requests\adapters.py:696: in send
+    resp = conn.urlopen(
+src\pip\_vendor\urllib3\connectionpool.py:793: in urlopen
+    response = self._make_request(
+src\pip\_vendor\urllib3\connectionpool.py:470: in _make_request
+    self._validate_conn(conn)
+src\pip\_vendor\urllib3\connectionpool.py:1125: in _validate_conn
+    conn.connect()
+src\pip\_vendor\urllib3\connection.py:827: in connect
+    self.sock = sock = self._new_conn()
+                       ^^^^^^^^^^^^^^^^
+src\pip\_vendor\urllib3\connection.py:239: in _new_conn
+    sock = connection.create_connection(
+src\pip\_vendor\urllib3\util\connection.py:60: in create_connection
+    for res in socket.getaddrinfo(host, port, family, socket.SOCK_STREAM):
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+_args = ('foo', 443, <AddressFamily.AF_UNSPEC: 0>, <SocketKind.SOCK_STREAM: 1>)
+_kwargs = {}
+
+    def _guarded_getaddrinfo(*_args: Any, **_kwargs: Any) -> Any:
+>       raise SocketBlockedError("A test tried to use socket.getaddrinfo.")
+E       pytest_socket.SocketBlockedError: A test tried to use socket.getaddrinfo.
+
+..\execution-security30-20261125-r1\runtime-tasks\package-origin\env\Lib\site-packages\pytest_socket\__init__.py:115: SocketBlockedError
+============================== warnings summary ===============================
+tests/unit/test_finder.py::test_finder_only_installs_stable_releases
+tests/unit/test_finder.py::test_finder_installs_pre_releases
+tests/unit/test_finder.py::test_finder_installs_pre_releases_with_version_spec
+  D:\hc\userFeedback\cache\execution-security30-20261125-r1\runtime-tasks\package-origin\env\Lib\site-packages\pytest_socket\__init__.py:115: UserWarning: A test tried to use socket.getaddrinfo.
+    raise SocketBlockedError("A test tried to use socket.getaddrinfo.")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/unit/test_finder.py::test_finder_only_installs_stable_releases
+FAILED tests/unit/test_finder.py::test_finder_installs_pre_releases - pytest_...
+FAILED tests/unit/test_finder.py::test_finder_installs_pre_releases_with_version_spec
+3 failed, 64 passed, 3 warnings in 8.32s

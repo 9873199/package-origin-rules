@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "D:\\hc\\userFeedback\\cache\\execution-security30-20261125-r1\\runtime-tasks\\package-origin\\env\\Scripts\\python.exe",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "contract_checks"
+  ],
+  "cwd": "D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438",
+  "exit_code": 1,
+  "source_path": "D:\\hc\\userFeedback\\cache\\r38-20261129\\src;D:\\hc\\userFeedback\\cache\\r38-20261129;D:\\hc\\userFeedback\\cache\\security-selected30-20261129-r1\\evaluation\\uid12438"
+}
