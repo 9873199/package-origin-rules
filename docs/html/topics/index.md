@@ -17,6 +17,7 @@ dependency-resolution
 more-dependency-resolution
 https-certificates
 local-project-installs
+package-source-policy
 repeatable-installs
 secure-installs
 vcs-support

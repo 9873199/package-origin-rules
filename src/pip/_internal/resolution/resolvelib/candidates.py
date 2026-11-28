@@ -19,6 +19,7 @@ from pip._internal.exceptions import (
 )
 from pip._internal.metadata import BaseDistribution
 from pip._internal.models.link import Link, links_equivalent
+from pip._internal.models.source_policy import project_name_from_link
 from pip._internal.models.wheel import Wheel
 from pip._internal.req.constructors import (
     install_req_from_editable,
@@ -86,6 +87,9 @@ def make_install_req_from_link(
     ireq.original_link = template.original_link
     ireq.link = link
     ireq.set_source_link(source_link)
+    ireq.source_policy_hashes = {
+        name: list(digests) for name, digests in template.source_policy_hashes.items()
+    }
     ireq.extras = template.extras
     return ireq
 
@@ -107,6 +111,9 @@ def make_install_req_from_editable(
         hash_options=template.hash_options,
         config_settings=template.config_settings,
     )
+    ireq.source_policy_hashes = {
+        name: list(digests) for name, digests in template.source_policy_hashes.items()
+    }
     ireq.extras = template.extras
     return ireq
 
@@ -238,6 +245,19 @@ class _InstallRequirementBackedCandidate(Candidate):
             raise MetadataInvalid(self._ireq, str(e))
 
     def _prepare(self) -> BaseDistribution:
+        source_link = self._ireq.source_link or self._link
+        effective_name: NormalizedName | str | None = self._name
+        if effective_name is None and self._ireq.req is not None:
+            effective_name = self._ireq.req.name
+        if effective_name is None:
+            effective_name = project_name_from_link(source_link)
+        if effective_name is not None:
+            effective_name = canonicalize_name(effective_name)
+        self._factory.check_link_source(
+            source_link,
+            effective_name,
+            template=self._ireq,
+        )
         try:
             dist = self._prepare_distribution()
         except HashError as e:
@@ -290,6 +310,7 @@ class LinkCandidate(_InstallRequirementBackedCandidate):
         source_link = link
         cache_entry = factory.get_wheel_cache_entry(source_link, name)
         if cache_entry is not None:
+            factory.check_wheel_cache_entry(source_link, cache_entry, name)
             logger.debug("Using cached wheel link: %s", cache_entry.link)
             link = cache_entry.link
         ireq = make_install_req_from_link(

@@ -465,6 +465,26 @@ def find_links() -> Option:
     )
 
 
+def package_source_policy() -> Option:
+    return PipOption(
+        "--package-source-policy",
+        "--source-policy",
+        "--dependency-source-policy",
+        "--provenance-policy",
+        "--dependency-provenance-policy",
+        dest="package_source_policy",
+        type="path",
+        metavar="path",
+        default=None,
+        help=(
+            "Path to a package source policy file (TOML or JSON). The policy "
+            "restricts, per normalized project name, which index identities, "
+            "direct URLs, local artifacts, and hashes are eligible for "
+            "dependency resolution."
+        ),
+    )
+
+
 def _handle_uploaded_prior_to(
     option: Option, opt: str, value: str, parser: OptionParser
 ) -> None:
@@ -1382,6 +1402,7 @@ index_group: dict[str, Any] = {
         refresh_package,
         find_links,
         uploaded_prior_to,
+        package_source_policy,
     ],
 }
 

@@ -1,0 +1,4 @@
+Add an explicit package source policy (``--package-source-policy``) that
+restricts candidate sources per PEP 503 project name, follows transitive
+dependencies, extras, resolver backtracking, and cache hits, and fails closed
+instead of falling back to unapproved indexes.

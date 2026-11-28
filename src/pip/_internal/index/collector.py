@@ -13,7 +13,7 @@ import logging
 import os
 import urllib.parse
 from collections.abc import Callable, Iterable, MutableMapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html.parser import HTMLParser
 from optparse import Values
 from typing import (
@@ -35,6 +35,12 @@ from pip._internal.exceptions import (
 )
 from pip._internal.models.link import Link
 from pip._internal.models.search_scope import SearchScope
+from pip._internal.models.source_policy import (
+    PackageSourcePolicy,
+    SourceIdentity,
+    coerce_source_policy,
+    load_source_policy,
+)
 from pip._internal.network.session import PipSession
 from pip._internal.network.utils import raise_for_status
 from pip._internal.utils.filetypes import is_archive_file
@@ -187,10 +193,14 @@ class CacheablePageContent:
         self.page = page
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, type(self)) and self.page.url == other.page.url
+        return (
+            isinstance(other, type(self))
+            and self.page.url == other.page.url
+            and self.page.source == other.page.source
+        )
 
     def __hash__(self) -> int:
-        return hash(self.page.url)
+        return hash((self.page.url, self.page.source))
 
 
 class ParseLinks(Protocol):
@@ -227,9 +237,11 @@ def parse_links(page: IndexContent) -> Iterable[Link]:
     if content_type_l.startswith("application/vnd.pypi.simple.v1+json"):
         data = json.loads(page.content)
         for file in data.get("files", []):
-            link = Link.from_json(file, page.url)
+            link = Link.from_json(file, page.url, source=page.source)
             if link is None:
                 continue
+            if page.source is not None:
+                link = link.with_source(replace(page.source, artifact_url=link.url))
             yield link
         return
 
@@ -240,9 +252,16 @@ def parse_links(page: IndexContent) -> Iterable[Link]:
     url = page.url
     base_url = parser.base_url or url
     for anchor in parser.anchors:
-        link = Link.from_element(anchor, page_url=url, base_url=base_url)
+        link = Link.from_element(
+            anchor,
+            page_url=url,
+            base_url=base_url,
+            source=page.source,
+        )
         if link is None:
             continue
+        if page.source is not None:
+            link = link.with_source(replace(page.source, artifact_url=link.url))
         yield link
 
 
@@ -262,6 +281,7 @@ class IndexContent:
     encoding: str | None
     url: str
     cache_link_parsing: bool = True
+    source: SourceIdentity | None = None
 
     def __str__(self) -> str:
         return redact_auth_from_url(self.url)
@@ -306,7 +326,9 @@ def _handle_get_simple_fail(
 
 
 def _make_index_content(
-    response: Response, cache_link_parsing: bool = True
+    response: Response,
+    cache_link_parsing: bool = True,
+    source: SourceIdentity | None = None,
 ) -> IndexContent:
     encoding = _get_encoding_from_headers(response.headers)
     return IndexContent(
@@ -315,6 +337,7 @@ def _make_index_content(
         encoding=encoding,
         url=response.url,
         cache_link_parsing=cache_link_parsing,
+        source=source,
     )
 
 
@@ -323,8 +346,10 @@ def _get_index_content(
     *,
     session: PipSession,
     force_revalidate: bool = False,
+    source_kind: str = "index",
 ) -> IndexContent | None:
-    url = link.url.split("#", 1)[0]
+    requested_url = link.url.split("#", 1)[0]
+    url = requested_url
 
     # Check for VCS schemes that do not support lookup as web pages.
     vcs_scheme = _match_vcs_scheme(url)
@@ -380,7 +405,18 @@ def _get_index_content(
     except ConnectionTimeoutError as exc:
         _handle_get_simple_fail(link, str(exc.context))
     else:
-        return _make_index_content(resp, cache_link_parsing=link.cache_link_parsing)
+        source = SourceIdentity(
+            kind=source_kind,
+            url=requested_url,
+            requested_url=requested_url,
+            response_url=resp.url,
+            redirected=resp.url.rstrip("/") != requested_url.rstrip("/"),
+        )
+        return _make_index_content(
+            resp,
+            cache_link_parsing=link.cache_link_parsing,
+            source=source,
+        )
     return None
 
 
@@ -401,9 +437,12 @@ class LinkCollector:
         self,
         session: PipSession,
         search_scope: SearchScope,
+        source_policy: PackageSourcePolicy | dict[str, object] | None = None,
+        policy: PackageSourcePolicy | dict[str, object] | None = None,
     ) -> None:
         self.search_scope = search_scope
         self.session = session
+        self.source_policy = coerce_source_policy(source_policy or policy)
 
     @classmethod
     def create(
@@ -411,6 +450,8 @@ class LinkCollector:
         session: PipSession,
         options: Values,
         suppress_no_index: bool = False,
+        source_policy: PackageSourcePolicy | dict[str, object] | None = None,
+        policy: PackageSourcePolicy | dict[str, object] | None = None,
     ) -> LinkCollector:
         """
         :param session: The Session to use to make requests.
@@ -436,6 +477,10 @@ class LinkCollector:
         link_collector = LinkCollector(
             session=session,
             search_scope=search_scope,
+            source_policy=(
+                coerce_source_policy(source_policy or policy)
+                or load_source_policy(getattr(options, "package_source_policy", None))
+            ),
         )
         return link_collector
 
@@ -457,10 +502,29 @@ class LinkCollector:
             package_name is not None
             and canonicalize_name(package_name) in force_revalidate
         )
+
+        def matches(location_url: str, configured: str) -> bool:
+            location_url = location_url.rstrip("/")
+            configured = configured.rstrip("/")
+            return location_url == configured or location_url.startswith(
+                configured + "/"
+            )
+
+        source_kind = "index"
+        if not any(
+            matches(location.url, url) for url in self.search_scope.index_urls
+        ) and any(matches(location.url, url) for url in self.find_links):
+            source_kind = "find-links"
+        elif location.url.startswith("file:") and not any(
+            matches(location.url, url) for url in self.search_scope.index_urls
+        ):
+            source_kind = "local"
+
         return _get_index_content(
             location,
             session=self.session,
             force_revalidate=should_force_revalidate,
+            source_kind=source_kind,
         )
 
     def collect_sources(
@@ -477,6 +541,7 @@ class LinkCollector:
                 expand_dir=False,
                 cache_link_parsing=False,
                 project_name=project_name,
+                source_kind="index",
             )
             for loc in self.search_scope.get_index_urls_locations(project_name)
         ).values()
@@ -488,6 +553,7 @@ class LinkCollector:
                 expand_dir=True,
                 cache_link_parsing=True,
                 project_name=project_name,
+                source_kind="find-links",
             )
             for loc in self.find_links
         ).values()
@@ -499,8 +565,7 @@ class LinkCollector:
                 if s is not None and s.link is not None
             ]
             lines = [
-                f"{len(lines)} location(s) to search "
-                f"for versions of {project_name}:"
+                f"{len(lines)} location(s) to search for versions of {project_name}:"
             ] + lines
             logger.debug("\n".join(lines))
 

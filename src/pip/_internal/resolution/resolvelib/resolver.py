@@ -14,6 +14,10 @@ from pip._vendor.resolvelib.structs import DirectedGraph
 from pip._internal.cache import WheelCache
 from pip._internal.exceptions import ResolutionTooDeepError
 from pip._internal.index.package_finder import PackageFinder
+from pip._internal.models.source_policy import (
+    PackageSourcePolicy,
+    coerce_source_policy,
+)
 from pip._internal.operations.prepare import RequirementPreparer
 from pip._internal.req.constructors import install_req_extend_extras
 from pip._internal.req.req_install import InstallRequirement
@@ -55,10 +59,16 @@ class Resolver(BaseResolver):
         force_reinstall: bool,
         upgrade_strategy: str,
         py_version_info: tuple[int, ...] | None = None,
+        source_policy: PackageSourcePolicy | dict[str, object] | None = None,
     ):
         super().__init__()
         assert upgrade_strategy in self._allowed_strategies
         assert not (ignore_dependencies and only_dependencies)
+
+        if source_policy is not None:
+            finder.source_policy = (
+                coerce_source_policy(source_policy) or finder.source_policy
+            )
 
         self.factory = Factory(
             finder=finder,

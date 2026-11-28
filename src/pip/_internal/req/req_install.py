@@ -118,6 +118,11 @@ class InstallRequirement:
         # property is guaranteed to be set in resolver results.
         self.download_info: DirectUrl | None = None
 
+        # Hashes mandated by a package source policy for this project.  These
+        # are merged with user/index hashes when downloading so that every
+        # path (including cache hits) verifies the same artifact.
+        self.source_policy_hashes: dict[str, list[str]] = {}
+
         # Path to any downloaded or already-existing package.
         self.local_file_path: str | None = None
         if self.link and self.link.is_file:
@@ -277,6 +282,11 @@ class InstallRequirement:
             raise InstallationError(f"Cannot change the source link for {self}.")
 
     @property
+    def source_identity(self) -> Any:
+        """The provenance attached to the selected source link, if any."""
+        return self._source_link.source if self._source_link is not None else None
+
+    @property
     def is_pinned(self) -> bool:
         """Return whether I am pinned to an exact version.
 
@@ -333,6 +343,24 @@ class InstallRequirement:
         if link and link.hash:
             assert link.hash_name is not None
             good_hashes.setdefault(link.hash_name, []).append(link.hash)
+        if self.source_policy_hashes:
+            # A source policy is authoritative.  Intersect with any user/index
+            # hashes so an additional hash cannot whitelist an artifact the
+            # policy would reject.  If there is no overlap, keep the policy
+            # hashes so the mismatch is reported by the normal hash check.
+            intersection: dict[str, list[str]] = {}
+            for hash_name, digests in self.source_policy_hashes.items():
+                common = [
+                    digest
+                    for digest in digests
+                    if digest in good_hashes.get(hash_name, [])
+                ]
+                if common:
+                    intersection[hash_name] = sorted(set(common))
+            good_hashes = intersection or {
+                name: list(digests)
+                for name, digests in self.source_policy_hashes.items()
+            }
         return Hashes(good_hashes)
 
     def from_path(self) -> str | None:

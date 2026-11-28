@@ -118,6 +118,9 @@ __all__ = [
     "InvalidWheel",
     "InvalidWheelFilename",
     "UnsupportedWheel",
+    # source policy
+    "PackageSourcePolicyError",
+    "SourcePolicyError",
 ]
 
 logger = logging.getLogger(__name__)
@@ -125,6 +128,36 @@ logger = logging.getLogger(__name__)
 
 class ConfigurationError(PipError):
     """General exception in configuration"""
+
+
+class PackageSourcePolicyError(InstallationError):
+    """A candidate is not permitted by the configured package source policy."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        package_name: str | None = None,
+        requirement: str | None = None,
+        link: str | None = None,
+        source: str | None = None,
+        allowed: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.package_name = package_name
+        self.requirement = requirement
+        self.link = link
+        self.source = source
+        self.allowed = allowed
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return str(self.args[0]) if self.args else super().__str__()
+
+
+# A short spelling that is convenient for library callers.
+SourcePolicyError = PackageSourcePolicyError
 
 
 class FailedToPrepareCandidate(InstallationError):

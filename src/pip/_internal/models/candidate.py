@@ -1,9 +1,15 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from pip._vendor.packaging.version import Version
 from pip._vendor.packaging.version import parse as parse_version
 
 from pip._internal.models.link import Link
+
+if TYPE_CHECKING:
+    from pip._internal.models.source_policy import SourceIdentity
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,3 +31,11 @@ class InstallationCandidate:
 
     def __str__(self) -> str:
         return f"{self.name!r} candidate (version {self.version} at {self.link})"
+
+    @property
+    def source_identity(self) -> SourceIdentity | None:
+        return self.link.source
+
+    @property
+    def source(self) -> SourceIdentity | None:
+        return self.link.source

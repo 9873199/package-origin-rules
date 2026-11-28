@@ -35,6 +35,10 @@ from pip._internal.models.link import Link
 from pip._internal.models.release_control import ReleaseControl
 from pip._internal.models.search_scope import SearchScope
 from pip._internal.models.selection_prefs import SelectionPreferences
+from pip._internal.models.source_policy import (
+    PackageSourcePolicy,
+    coerce_source_policy,
+)
 from pip._internal.models.target_python import TargetPython
 from pip._internal.models.wheel import Wheel
 from pip._internal.req import InstallRequirement
@@ -108,6 +112,7 @@ def _check_link_requires_python(
 class LinkType(enum.Enum):
     candidate = enum.auto()
     different_project = enum.auto()
+    source_policy = enum.auto()
     yanked = enum.auto()
     format_unsupported = enum.auto()
     format_invalid = enum.auto()
@@ -625,6 +630,8 @@ class PackageFinder:
         candidate_prefs: CandidatePreferences | None = None,
         ignore_requires_python: bool = False,
         uploaded_prior_to: datetime.datetime | None = None,
+        source_policy: PackageSourcePolicy | dict[str, object] | None = None,
+        policy: PackageSourcePolicy | dict[str, object] | None = None,
     ) -> None:
         """
         This constructor is primarily meant to be used by the create() class
@@ -647,6 +654,11 @@ class PackageFinder:
         self._link_collector = link_collector
         self._target_python = target_python
         self._uploaded_prior_to = uploaded_prior_to
+        self._source_policy = (
+            coerce_source_policy(source_policy or policy)
+            or getattr(link_collector, "source_policy", None)
+            or PackageSourcePolicy.permissive()
+        )
 
         self.format_control = format_control
 
@@ -654,6 +666,11 @@ class PackageFinder:
         # incompatibility.  Used by requires_python_skipped_reasons() to build
         # the error message when resolution fails.
         self._requires_python_skipped: set[str] = set()
+        # Collects candidates rejected by the source policy so resolution
+        # failures can point at the offending package/source instead of
+        # silently falling back to another index.
+        self._source_policy_skipped: set[str] = set()
+        self._source_policy_skipped_by_name: dict[str, set[str]] = {}
 
         # Cache of the result of finding candidates
         self._all_candidates: dict[str, list[InstallationCandidate]] = {}
@@ -676,6 +693,8 @@ class PackageFinder:
         selection_prefs: SelectionPreferences,
         target_python: TargetPython | None = None,
         uploaded_prior_to: datetime.datetime | None = None,
+        source_policy: PackageSourcePolicy | dict[str, object] | None = None,
+        policy: PackageSourcePolicy | dict[str, object] | None = None,
     ) -> PackageFinder:
         """Create a PackageFinder.
 
@@ -689,6 +708,9 @@ class PackageFinder:
         """
         if target_python is None:
             target_python = TargetPython()
+        source_policy = coerce_source_policy(source_policy or policy)
+        if source_policy is None:
+            source_policy = getattr(link_collector, "source_policy", None)
 
         candidate_prefs = CandidatePreferences(
             prefer_binary=selection_prefs.prefer_binary,
@@ -703,6 +725,7 @@ class PackageFinder:
             format_control=selection_prefs.format_control,
             ignore_requires_python=selection_prefs.ignore_requires_python,
             uploaded_prior_to=uploaded_prior_to,
+            source_policy=source_policy,
         )
 
     @property
@@ -774,8 +797,29 @@ class PackageFinder:
     def uploaded_prior_to(self) -> datetime.datetime | None:
         return self._uploaded_prior_to
 
+    @property
+    def source_policy(self) -> PackageSourcePolicy:
+        return self._source_policy
+
+    @source_policy.setter
+    def source_policy(
+        self,
+        source_policy: PackageSourcePolicy | dict[str, object],
+    ) -> None:
+        self._source_policy = (
+            coerce_source_policy(source_policy) or PackageSourcePolicy.permissive()
+        )
+
     def requires_python_skipped_reasons(self) -> list[str]:
         return sorted(self._requires_python_skipped)
+
+    def source_policy_skipped_reasons(
+        self, project_name: str | None = None
+    ) -> list[str]:
+        if project_name is None:
+            return sorted(self._source_policy_skipped)
+        name = canonicalize_name(project_name)
+        return sorted(self._source_policy_skipped_by_name.get(name, set()))
 
     def make_link_evaluator(self, project_name: str) -> LinkEvaluator:
         canonical_name = canonicalize_name(project_name)
@@ -797,10 +841,11 @@ class PackageFinder:
         second, while eliminating duplicates
         """
         eggs, no_eggs = [], []
-        seen: set[Link] = set()
+        seen: set[tuple[str, object]] = set()
         for link in links:
-            if link not in seen:
-                seen.add(link)
+            key = (link.url, link.source)
+            if key not in seen:
+                seen.add(key)
                 if link.egg_fragment:
                     eggs.append(link)
                 else:
@@ -813,6 +858,8 @@ class PackageFinder:
         logger.debug("Skipping link: %s: %s", detail, link)
         if result == LinkType.requires_python_mismatch:
             self._requires_python_skipped.add(detail)
+        elif result == LinkType.source_policy:
+            self._source_policy_skipped.add(detail)
 
     def get_install_candidate(
         self, link_evaluator: LinkEvaluator, link: Link
@@ -821,6 +868,21 @@ class PackageFinder:
         If the link is a candidate for install, convert it to an
         InstallationCandidate and return it. Otherwise, return None.
         """
+        decision = self._source_policy.check_link(
+            link,
+            link_evaluator.project_name,
+        )
+        if not decision.allowed:
+            name = canonicalize_name(link_evaluator.project_name)
+            detail = f"{link_evaluator.project_name}: {decision.format_for_log()}"
+            self._log_skipped_link(
+                link,
+                LinkType.source_policy,
+                detail,
+            )
+            self._source_policy_skipped_by_name.setdefault(name, set()).add(detail)
+            return None
+
         result, detail = link_evaluator.evaluate_link(link)
         if result == LinkType.upload_time_missing:
             # Fail immediately if the index doesn't provide upload-time
@@ -897,6 +959,12 @@ class PackageFinder:
             # because if a locked link is unsupported (due to format control,
             # release control or otherwise), we want to error out immediately
             # instead of ignoring it.
+            decision = self._source_policy.check_link(locked_link, project_name)
+            if not decision.allowed:
+                raise InstallationError(
+                    f"Could not install locked package {project_name!r} "
+                    f"from {locked_link.comes_from!r}: {decision.reason}"
+                )
             result, detail = link_evaluator.evaluate_link(locked_link)
             if result != LinkType.candidate:
                 raise InstallationError(
@@ -1046,6 +1114,13 @@ class PackageFinder:
                 if allows_pre is False:
                     version_type = "final version"
             req_disp = req.format_without_marker()
+            policy_skipped = self.source_policy_skipped_reasons(name)
+            if policy_skipped:
+                logger.critical(
+                    "The following candidates were rejected by the package "
+                    "source policy: %s",
+                    "; ".join(policy_skipped),
+                )
             logger.critical(
                 "Could not find a %s that satisfies the requirement %s "
                 "(from versions: %s)",
@@ -1054,7 +1129,14 @@ class PackageFinder:
                 _format_versions(best_candidate_result.all_candidates),
             )
 
-            raise DistributionNotFound(f"No matching distribution found for {req_disp}")
+            suffix = (
+                " (no candidate was permitted by the package source policy)"
+                if policy_skipped
+                else ""
+            )
+            raise DistributionNotFound(
+                f"No matching distribution found for {req_disp}{suffix}"
+            )
 
         def _should_install_candidate(
             candidate: InstallationCandidate | None,

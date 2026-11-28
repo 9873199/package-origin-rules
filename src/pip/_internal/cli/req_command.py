@@ -36,6 +36,7 @@ from pip._internal.exceptions import (
 from pip._internal.index.collector import LinkCollector
 from pip._internal.index.package_finder import PackageFinder
 from pip._internal.models.selection_prefs import SelectionPreferences
+from pip._internal.models.source_policy import load_source_policy
 from pip._internal.models.target_python import TargetPython
 from pip._internal.network.session import PipSession
 from pip._internal.operations.build.build_tracker import BuildTracker
@@ -315,6 +316,7 @@ class RequirementCommand(IndexGroupCommand):
             verbosity=verbosity,
             legacy_resolver=legacy_resolver,
             allow_editables=allow_editables,
+            source_policy=finder.source_policy,
         )
 
     @classmethod
@@ -551,6 +553,8 @@ class RequirementCommand(IndexGroupCommand):
         locations = search_scope.get_formatted_locations()
         if locations:
             logger.info(locations)
+        if finder.source_policy.enabled:
+            logger.info(finder.source_policy.describe())
 
     def _build_package_finder(
         self,
@@ -574,9 +578,13 @@ class RequirementCommand(IndexGroupCommand):
             ignore_requires_python=ignore_requires_python,
         )
 
+        policy_path = getattr(options, "package_source_policy", None)
+        source_policy = load_source_policy(policy_path)
+
         return PackageFinder.create(
             link_collector=link_collector,
             selection_prefs=selection_prefs,
             target_python=target_python,
             uploaded_prior_to=options.uploaded_prior_to,
+            source_policy=source_policy,
         )

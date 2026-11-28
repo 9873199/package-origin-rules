@@ -16,6 +16,7 @@ from pip._vendor.packaging.utils import (
 
 from pip._internal.models.candidate import InstallationCandidate
 from pip._internal.models.link import Link
+from pip._internal.models.source_policy import SourceIdentity
 from pip._internal.utils.urls import path_to_url, url_to_path
 from pip._internal.vcs import is_url
 
@@ -44,6 +45,25 @@ class LinkSource:
 
 def _is_html_file(file_url: str) -> bool:
     return mimetypes.guess_type(file_url, strict=False)[0] == "text/html"
+
+
+def _local_source(url: str, *, directory_url: str | None = None) -> SourceIdentity:
+    return SourceIdentity(
+        kind="local",
+        url=directory_url or url,
+        requested_url=directory_url,
+        artifact_url=url,
+    )
+
+
+def _remote_page_source(url: str, *, kind: str = "index") -> SourceIdentity:
+    return SourceIdentity(
+        kind=kind,
+        url=url,
+        requested_url=url,
+        response_url=url,
+        artifact_url=url,
+    )
 
 
 class _FlatDirectoryToUrls:
@@ -112,6 +132,7 @@ class _FlatDirectorySource(LinkSource):
     ) -> None:
         self._candidates_from_page = candidates_from_page
         self._project_name = canonicalize_name(project_name)
+        self._path = path
 
         # Get existing instance of _FlatDirectoryToUrls if it exists
         if path in self._paths_to_urls:
@@ -129,8 +150,9 @@ class _FlatDirectorySource(LinkSource):
             yield from self._candidates_from_page(Link(url))
 
     def file_links(self) -> FoundLinks:
+        directory_url = path_to_url(self._path)
         for url in self._path_to_urls.project_name_to_urls[self._project_name]:
-            yield Link(url)
+            yield Link(url, source=_local_source(url, directory_url=directory_url))
 
 
 class _LocalFileSource(LinkSource):
@@ -163,7 +185,7 @@ class _LocalFileSource(LinkSource):
     def file_links(self) -> FoundLinks:
         if _is_html_file(self._link.url):
             return
-        yield self._link
+        yield self._link.with_source(_local_source(self._link.url))
 
 
 class _RemoteFileSource(LinkSource):
@@ -180,10 +202,12 @@ class _RemoteFileSource(LinkSource):
         candidates_from_page: CandidatesFromPage,
         page_validator: PageValidator,
         link: Link,
+        source_kind: str = "index",
     ) -> None:
         self._candidates_from_page = candidates_from_page
         self._page_validator = page_validator
         self._link = link
+        self._source_kind = source_kind
 
     @property
     def link(self) -> Link | None:
@@ -195,7 +219,9 @@ class _RemoteFileSource(LinkSource):
         yield from self._candidates_from_page(self._link)
 
     def file_links(self) -> FoundLinks:
-        yield self._link
+        yield self._link.with_source(
+            _remote_page_source(self._link.url, kind=self._source_kind)
+        )
 
 
 class _IndexDirectorySource(LinkSource):
@@ -232,6 +258,7 @@ def build_source(
     expand_dir: bool,
     cache_link_parsing: bool,
     project_name: str,
+    source_kind: str = "index",
 ) -> tuple[str | None, LinkSource | None]:
     path: str | None = None
     url: str | None = None
@@ -257,6 +284,7 @@ def build_source(
             candidates_from_page=candidates_from_page,
             page_validator=page_validator,
             link=Link(url, cache_link_parsing=cache_link_parsing),
+            source_kind=source_kind,
         )
         return (url, source)
 

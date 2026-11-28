@@ -34,6 +34,11 @@ from pip._internal.metadata import BaseDistribution, get_metadata_distribution
 from pip._internal.metadata.direct_references import check_pypi_direct_references
 from pip._internal.models.direct_url import ArchiveInfo, DirectUrl
 from pip._internal.models.link import Link, join_within_directory
+from pip._internal.models.source_policy import (
+    PackageSourcePolicy,
+    coerce_source_policy,
+    project_name_from_link,
+)
 from pip._internal.models.wheel import Wheel
 from pip._internal.network.download import Downloader
 from pip._internal.network.lazy_wheel import (
@@ -327,7 +332,7 @@ def _check_sidecar_matches_wheel(
 class RequirementPreparer:
     """Prepares a Requirement"""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         *,
         build_dir: str,
@@ -346,6 +351,7 @@ class RequirementPreparer:
         verbosity: int,
         legacy_resolver: bool,
         allow_editables: bool,
+        source_policy: PackageSourcePolicy | dict[str, object] | None = None,
     ) -> None:
         super().__init__()
 
@@ -355,6 +361,11 @@ class RequirementPreparer:
         self._session = session
         self._download = Downloader(session, progress_bar)
         self.finder = finder
+        self.source_policy = (
+            coerce_source_policy(source_policy)
+            or getattr(finder, "source_policy", None)
+            or PackageSourcePolicy.permissive()
+        )
 
         # Where still-packed archives should be written to. If None, they are
         # not saved, and are deleted immediately after unpacking.
@@ -391,6 +402,24 @@ class RequirementPreparer:
         # Do we allow preparing editable wheels?
         # When using pip wheel, editables must still produce regular wheels
         self.allow_editables = allow_editables
+
+    def _check_source_policy(
+        self,
+        req: InstallRequirement,
+        link: Link | None = None,
+    ) -> None:
+        """Reject a requirement before any build metadata or code is read."""
+        source_link = link or req.source_link or req.link
+        if source_link is None:
+            return
+        name = req.name
+        if name is None:
+            name = project_name_from_link(source_link)
+        self.source_policy.enforce_link(
+            source_link,
+            name,
+            requirement=req,
+        )
 
     def _log_preparing_link(self, req: InstallRequirement) -> None:
         """Provide context for the requirement being prepared."""
@@ -479,6 +508,7 @@ class RequirementPreparer:
         self,
         req: InstallRequirement,
     ) -> BaseDistribution | None:
+        self._check_source_policy(req)
         if self.legacy_resolver:
             logger.debug(
                 "Metadata-only fetching is not used in the legacy resolver",
@@ -499,6 +529,7 @@ class RequirementPreparer:
         req: InstallRequirement,
     ) -> BaseDistribution | None:
         """Fetch metadata from the data-dist-info-metadata attribute, if possible."""
+        self._check_source_policy(req)
         # (1) Get the link to the metadata file, if provided by the backend.
         metadata_link = req.link.metadata_link()
         if metadata_link is None:
@@ -580,6 +611,7 @@ class RequirementPreparer:
         links_to_fully_download: dict[Link, InstallRequirement] = {}
         for req in partially_downloaded_reqs:
             assert req.link
+            self._check_source_policy(req)
             links_to_fully_download[req.link] = req
 
         batch_download = self._download.batch(links_to_fully_download.keys(), temp_dir)
@@ -610,6 +642,7 @@ class RequirementPreparer:
     ) -> BaseDistribution:
         """Prepare a requirement to be obtained from req.link."""
         assert req.link
+        self._check_source_policy(req)
         self._log_preparing_link(req)
         with indent_log():
             # Check if the relevant file is already available
@@ -684,6 +717,7 @@ class RequirementPreparer:
         self, req: InstallRequirement, parallel_builds: bool
     ) -> BaseDistribution:
         assert req.link
+        self._check_source_policy(req)
         link = req.link
 
         hashes = self._get_linked_req_hashes(req)
@@ -831,6 +865,7 @@ class RequirementPreparer:
     ) -> BaseDistribution:
         """Prepare an editable requirement."""
         assert req.editable, "cannot prepare a non-editable req as editable"
+        self._check_source_policy(req)
 
         logger.info("Obtaining %s", req)
 

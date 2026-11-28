@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from pip._vendor.packaging.specifiers import SpecifierSet
 from pip._vendor.packaging.utils import NormalizedName
@@ -11,6 +11,9 @@ from pip._vendor.packaging.version import Version
 from pip._internal.models.link import Link, links_equivalent
 from pip._internal.req.req_install import InstallRequirement
 from pip._internal.utils.hashes import Hashes
+
+if TYPE_CHECKING:
+    from pip._internal.models.source_policy import SourceIdentity
 
 CandidateLookup = tuple[Optional["Candidate"], InstallRequirement | None]
 
@@ -153,6 +156,11 @@ class Candidate:
     @property
     def source_link(self) -> Link | None:
         raise NotImplementedError("Override in subclass")
+
+    @property
+    def source_identity(self) -> SourceIdentity | None:
+        link = self.source_link
+        return link.source if link is not None else None
 
     def iter_dependencies(self, with_requires: bool) -> Iterable[Requirement | None]:
         raise NotImplementedError("Override in subclass")

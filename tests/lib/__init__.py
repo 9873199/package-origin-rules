@@ -74,6 +74,8 @@ def make_test_link_collector(
     find_links: list[str] | None = None,
     index_urls: list[str] | None = None,
     session: PipSession | None = None,
+    source_policy: Any = None,
+    policy: Any = None,
 ) -> LinkCollector:
     """
     Create a LinkCollector object for testing purposes.
@@ -86,7 +88,11 @@ def make_test_link_collector(
         index_urls=index_urls,
     )
 
-    return LinkCollector(session=session, search_scope=search_scope)
+    return LinkCollector(
+        session=session,
+        search_scope=search_scope,
+        source_policy=source_policy or policy,
+    )
 
 
 def make_test_finder(
@@ -96,6 +102,8 @@ def make_test_finder(
     session: PipSession | None = None,
     target_python: TargetPython | None = None,
     uploaded_prior_to: datetime.datetime | None = None,
+    source_policy: Any = None,
+    policy: Any = None,
 ) -> PackageFinder:
     """
     Create a PackageFinder for testing purposes.
@@ -104,6 +112,7 @@ def make_test_finder(
         find_links=find_links,
         index_urls=index_urls,
         session=session,
+        source_policy=source_policy or policy,
     )
 
     # Convert allow_all_prereleases to release_control
@@ -121,6 +130,7 @@ def make_test_finder(
         selection_prefs=selection_prefs,
         target_python=target_python,
         uploaded_prior_to=uploaded_prior_to,
+        source_policy=source_policy or policy,
     )
 
 

@@ -11,6 +11,7 @@ import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import (
+    TYPE_CHECKING,
     Any,
     NamedTuple,
     NewType,
@@ -27,6 +28,9 @@ from pip._internal.utils.misc import (
     splitext,
 )
 from pip._internal.utils.urls import path_to_url, url_to_path
+
+if TYPE_CHECKING:
+    from pip._internal.models.source_policy import SourceIdentity
 
 logger = logging.getLogger(__name__)
 
@@ -254,6 +258,7 @@ class Link:
         "upload_time",
         "cache_link_parsing",
         "egg_fragment",
+        "source",
     ]
 
     def __init__(
@@ -266,6 +271,7 @@ class Link:
         upload_time: datetime.datetime | None = None,
         cache_link_parsing: bool = True,
         hashes: Mapping[str, str] | None = None,
+        source: SourceIdentity | None = None,
     ) -> None:
         """
         :param url: url of the resource pointed to (href of the link)
@@ -291,6 +297,9 @@ class Link:
             URLs should generally have this set to False, for example.
         :param hashes: A mapping of hash names to digests to allow us to
             determine the validity of a download.
+        :param source: Source evidence for the link.  Index collectors attach
+            the identity of the configured index response that listed the
+            link; direct/local callers may leave this unset.
         """
 
         # The comes_from, requires_python, and metadata_file_data arguments are
@@ -323,12 +332,15 @@ class Link:
 
         self.cache_link_parsing = cache_link_parsing
         self.egg_fragment = self._egg_fragment()
+        self.source = source
 
     @classmethod
     def from_json(
         cls,
         file_data: dict[str, Any],
         page_url: str,
+        *,
+        source: SourceIdentity | None = None,
     ) -> Link | None:
         """
         Convert an pypi json document from a simple repository page into a Link.
@@ -379,6 +391,7 @@ class Link:
             hashes=hashes,
             metadata_file_data=metadata_file_data,
             upload_time=upload_time,
+            source=source,
         )
 
     @classmethod
@@ -387,6 +400,8 @@ class Link:
         anchor_attribs: dict[str, str | None],
         page_url: str,
         base_url: str,
+        *,
+        source: SourceIdentity | None = None,
     ) -> Link | None:
         """
         Convert an anchor element's attributes in a simple repository page to a Link.
@@ -431,7 +446,27 @@ class Link:
             requires_python=pyrequire,
             yanked_reason=yanked_reason,
             metadata_file_data=metadata_file_data,
+            source=source,
         )
+
+    def with_source(self, source: SourceIdentity | None) -> Link:
+        """Return a copy of this link carrying explicit source evidence."""
+        return Link(
+            self.url,
+            comes_from=self.comes_from,
+            requires_python=self.requires_python,
+            yanked_reason=self.yanked_reason,
+            metadata_file_data=self.metadata_file_data,
+            upload_time=self.upload_time,
+            cache_link_parsing=self.cache_link_parsing,
+            hashes=self._hashes,
+            source=source,
+        )
+
+    @property
+    def source_identity(self) -> SourceIdentity | None:
+        """Alias used by policy-aware library callers."""
+        return self.source
 
     def __str__(self) -> str:
         if self.requires_python:
@@ -542,8 +577,12 @@ class Link:
             return None
         metadata_url = f"{self.url_without_fragment}.metadata"
         if self.metadata_file_data.hashes is None:
-            return Link(metadata_url)
-        return Link(metadata_url, hashes=self.metadata_file_data.hashes)
+            return Link(metadata_url, source=self.source)
+        return Link(
+            metadata_url,
+            hashes=self.metadata_file_data.hashes,
+            source=self.source,
+        )
 
     def as_hashes(self) -> Hashes:
         return Hashes({k: [v] for k, v in self._hashes.items()})

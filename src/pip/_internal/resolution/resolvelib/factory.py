@@ -27,12 +27,18 @@ from pip._internal.exceptions import (
     InvalidInstalledPackage,
     MetadataInconsistent,
     MetadataInvalid,
+    PackageSourcePolicyError,
     UnsupportedPythonVersion,
     UnsupportedWheel,
 )
 from pip._internal.index.package_finder import PackageFinder
 from pip._internal.metadata import BaseDistribution, get_default_environment
-from pip._internal.models.link import Link
+from pip._internal.models.link import Link, links_equivalent
+from pip._internal.models.source_policy import (
+    PackageSourcePolicy,
+    coerce_source_policy,
+    project_name_from_link,
+)
 from pip._internal.models.wheel import Wheel
 from pip._internal.operations.prepare import RequirementPreparer
 from pip._internal.req.constructors import (
@@ -108,6 +114,10 @@ class Factory:
         self._use_user_site = use_user_site
         self._force_reinstall = force_reinstall
         self._ignore_requires_python = ignore_requires_python
+        self._source_policy = (
+            coerce_source_policy(getattr(finder, "source_policy", None))
+            or PackageSourcePolicy.permissive()
+        )
 
         self._build_failures: Cache[InstallationError] = {}
         self._link_candidate_cache: Cache[LinkCandidate] = {}
@@ -130,6 +140,125 @@ class Factory:
     @property
     def force_reinstall(self) -> bool:
         return self._force_reinstall
+
+    @property
+    def source_policy(self) -> PackageSourcePolicy:
+        return self._source_policy
+
+    def _candidate_name(
+        self,
+        name: NormalizedName | None,
+        link: Link,
+        template: InstallRequirement,
+    ) -> NormalizedName | None:
+        if name is not None:
+            return name
+        if template.req is not None:
+            return canonicalize_name(template.req.name)
+        encoded = project_name_from_link(link)
+        return canonicalize_name(encoded) if encoded else None
+
+    def check_link_source(
+        self,
+        link: Link,
+        name: NormalizedName | None,
+        *,
+        template: InstallRequirement | None = None,
+    ) -> None:
+        """Reject a link before it can be fetched, unpacked, or built."""
+        self._source_policy.enforce_link(
+            link,
+            name,
+            requirement=template,
+        )
+
+    def check_wheel_cache_entry(
+        self,
+        source_link: Link,
+        cache_entry: CacheEntry,
+        name: NormalizedName | None,
+    ) -> None:
+        """Ensure a cached wheel carries the source evidence it claims.
+
+        A wheel cache lookup is keyed by the original source link, but that
+        link alone must not launder a cache entry.  The recorded oracle in
+        ``origin.json`` must describe the same artifact, and any hashes required
+        by the source policy must be present in that evidence.
+        """
+        if not self._source_policy.enabled:
+            return
+
+        candidate_name = name or project_name_from_link(source_link)
+        rule = self._source_policy.rule_for(candidate_name)
+        origin = cache_entry.origin
+        if origin is None:
+            raise PackageSourcePolicyError(
+                f"Package source policy cannot verify the cached wheel for "
+                f"{candidate_name or '<unknown>'!r}: the cache entry has no "
+                f"recorded source evidence (origin.json).",
+                package_name=candidate_name,
+                link=str(cache_entry.link),
+                source=str(source_link),
+                allowed=rule.describe(),
+                reason="cached wheel is missing source evidence",
+            )
+
+        origin_link = Link(origin.url)
+        if not links_equivalent(origin_link, source_link):
+            raise PackageSourcePolicyError(
+                f"Package source policy rejected the cached wheel for "
+                f"{candidate_name or '<unknown>'!r}: the cache records "
+                f"{origin.url!r}, not the selected source {source_link.url!r}.",
+                package_name=candidate_name,
+                link=str(cache_entry.link),
+                source=source_link.url,
+                allowed=rule.describe(),
+                reason="cached wheel source evidence does not match",
+            )
+
+        origin_hashes: Mapping[str, str] | None = None
+        if origin.archive_info is not None:
+            origin_hashes = origin.archive_info.hashes
+
+        if origin_hashes:
+            origin_hash_set = Hashes(
+                {name: [digest] for name, digest in origin_hashes.items()}
+            )
+            if source_link.has_hash and not source_link.is_hash_allowed(
+                origin_hash_set
+            ):
+                raise PackageSourcePolicyError(
+                    f"Package source policy rejected the cached wheel for "
+                    f"{candidate_name or '<unknown>'!r}: its recorded artifact "
+                    f"hash does not match the selected source hash.",
+                    package_name=candidate_name,
+                    link=str(cache_entry.link),
+                    source=source_link.url,
+                    allowed=rule.describe(),
+                    reason="cached wheel source hash does not match",
+                )
+            if rule.hash_options and not rule.hashes.has_one_of(origin_hashes):
+                raise PackageSourcePolicyError(
+                    f"Package source policy rejected the cached wheel for "
+                    f"{candidate_name or '<unknown>'!r}: its recorded artifact "
+                    f"hash does not satisfy the policy hashes.",
+                    package_name=candidate_name,
+                    link=str(cache_entry.link),
+                    source=source_link.url,
+                    allowed=rule.describe(),
+                    reason="cached wheel hash is not permitted by policy",
+                )
+        elif rule.requires_hash_evidence or source_link.has_hash:
+            raise PackageSourcePolicyError(
+                f"Package source policy rejected the cached wheel for "
+                f"{candidate_name or '<unknown>'!r}: the cache entry does not "
+                f"record the hash of the source artifact.",
+                package_name=candidate_name,
+                link=str(cache_entry.link),
+                source=source_link.url,
+                allowed=rule.describe(),
+                reason="cached wheel has no source hash evidence",
+            )
 
     def _fail_if_link_is_unsupported_wheel(self, link: Link) -> None:
         if not link.is_wheel:
@@ -194,6 +323,23 @@ class Factory:
     ) -> BaseCandidate | None:
         # TODO: Check already installed candidate, and use it if the link and
         # editable flag match.
+
+        effective_name = self._candidate_name(name, link, template)
+        self.check_link_source(link, effective_name, template=template)
+
+        rule = self._source_policy.rule_for(effective_name)
+        if rule.hash_options:
+            template = copy.copy(template)
+            merged_hashes = {
+                hash_name: list(digests)
+                for hash_name, digests in template.source_policy_hashes.items()
+            }
+            for hash_name, digests in rule.hash_options.items():
+                merged_hashes.setdefault(hash_name, [])
+                for digest in digests:
+                    if digest not in merged_hashes[hash_name]:
+                        merged_hashes[hash_name].append(digest)
+            template.source_policy_hashes = merged_hashes
 
         if link in self._build_failures:
             # We already tried this candidate before, and it does not build.
@@ -695,6 +841,9 @@ class Factory:
         req_disp = req_str if parent is None else f"{req_str} (from {parent.name})"
         cands = self._finder.find_all_candidates(req.project_name)
         skipped_by_requires_python = self._finder.requires_python_skipped_reasons()
+        skipped_by_source_policy = self._finder.source_policy_skipped_reasons(
+            req.project_name
+        )
 
         versions_set: set[Version] = set()
         yanked_versions_set: set[Version] = set()
@@ -720,6 +869,12 @@ class Factory:
                 "Ignored the following versions that require a different python "
                 "version: %s",
                 "; ".join(skipped_by_requires_python) or "none",
+            )
+        if skipped_by_source_policy:
+            logger.critical(
+                "Ignored the following candidates because they are not allowed "
+                "by the package source policy: %s",
+                "; ".join(skipped_by_source_policy) or "none",
             )
 
         # Check if only final releases are allowed for this package
@@ -765,7 +920,14 @@ class Factory:
                 "using the '-r' flag to install the packages listed in "
                 "requirements.txt"
             )
-        return DistributionNotFound(f"No matching distribution found for {req_disp}")
+        suffix = (
+            " (no candidate was permitted by the package source policy)"
+            if skipped_by_source_policy
+            else ""
+        )
+        return DistributionNotFound(
+            f"No matching distribution found for {req_disp}{suffix}"
+        )
 
     def _has_any_candidates(self, project_name: str) -> bool:
         """
